@@ -1,0 +1,29 @@
+[Unit]
+Description=TeamToPhone encrypted WebSocket Relay
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=teamtophone
+Group=teamtophone
+WorkingDirectory=/opt/teamtophone-relay
+EnvironmentFile=/etc/teamtophone-relay/relay.env
+Environment=HOST=127.0.0.1
+Environment=PORT=3000
+Environment=TTP_STATE_DIR=/var/lib/teamtophone-relay
+ExecStart=/usr/bin/node /opt/teamtophone-relay/server.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/teamtophone-relay
+MemoryMax=160M
+CPUQuota=80%
+
+[Install]
+WantedBy=multi-user.target
