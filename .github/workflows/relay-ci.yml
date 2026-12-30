@@ -31,6 +31,8 @@ jobs:
       - name: Install dependencies
         working-directory: relay
         run: npm install --no-audit --no-fund
+      - name: Validate VM installer syntax
+        run: bash -n relay/install-vm.sh
       - name: Run Relay integration tests
         working-directory: relay
         run: npm test
