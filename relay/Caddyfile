@@ -1,4 +1,12 @@
 35.208.151.239.nip.io {
     encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        -Server
+    }
+
     reverse_proxy 127.0.0.1:3000
 }
