@@ -32,6 +32,7 @@ namespace TeamToPhone
         static TextBox txtEnrollment;
         static TextBox txtPairInvite;
         static Button btnConnect;
+        static Button btnPair;
         static Thread refreshThread;
         static volatile bool shuttingDown;
         static string relayStatus = "Relay henüz yapılandırılmadı.";
@@ -232,7 +233,7 @@ namespace TeamToPhone
             txtPairInvite.Font = new Font("Consolas", 8.5f);
             form.Controls.Add(txtPairInvite);
 
-            Button btnPair = new Button();
+            btnPair = new Button();
             btnPair.Text = "Yeni eşleştirme anahtarı";
             btnPair.Location = new Point(16, 336);
             btnPair.Size = new Size(190, 30);
@@ -335,6 +336,7 @@ namespace TeamToPhone
                         txtEnrollment.Text = "";
                         txtEnrollment.Enabled = false;
                         lblHostId.Text = "Host kimliği: " + hostId;
+                        if (btnPair != null) btnPair.Enabled = true;
                         UpdatePairInvite();
                     });
                 }
