@@ -84,9 +84,11 @@ test('relay enrolls one Host, routes encrypted envelopes, and stores no messages
 
   let host;
   let device;
+  let resumedHost;
   t.after(async () => {
     if (device) device.terminate();
     if (host) host.terminate();
+    if (resumedHost) resumedHost.terminate();
     if (child.exitCode === null) {
       child.kill('SIGTERM');
       await new Promise(resolve => {
@@ -209,4 +211,17 @@ test('relay enrolls one Host, routes encrypted envelopes, and stores no messages
   assert.equal(rejected.type, 'auth.failed');
   assert.equal(rejected.error, 'enrollment_already_used');
   secondHost.terminate();
+
+  resumedHost = new WebSocket('ws://127.0.0.1:' + port + '/v1/host');
+  await waitOpen(resumedHost);
+  resumedHost.send(JSON.stringify({
+    type: 'host.resume',
+    protocol: 1,
+    hostId,
+    credential: registered.credential
+  }));
+  const resumed = await nextJson(resumedHost);
+  assert.equal(resumed.type, 'host.ready');
+  assert.equal(resumed.hostId, hostId);
+  assert.equal(device.readyState, WebSocket.CLOSED);
 });
