@@ -37,15 +37,14 @@ fs.mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
 try { fs.chmodSync(STATE_DIR, 0o700); } catch (_) {}
 
 function loadState() {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
-    return {
-      enrollmentUsed: parsed.enrollmentUsed === true,
-      hosts: parsed.hosts && typeof parsed.hosts === 'object' ? parsed.hosts : {}
-    };
-  } catch (_) {
-    return { enrollmentUsed: false, hosts: {} };
+  if (!fs.existsSync(STATE_FILE)) return { enrollmentUsed: false, hosts: {} };
+  const parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+      typeof parsed.enrollmentUsed !== 'boolean' ||
+      !parsed.hosts || typeof parsed.hosts !== 'object' || Array.isArray(parsed.hosts)) {
+    throw new Error('Relay state file is invalid; refusing to reset enrollment state.');
   }
+  return { enrollmentUsed: parsed.enrollmentUsed, hosts: parsed.hosts };
 }
 
 let state = loadState();
@@ -451,10 +450,6 @@ function handleSocket(ws, role, req) {
   ws.role = role;
   ws.ip = clientIp(req);
   ws.isAlive = true;
-  if (!allowRate(ws.ip)) {
-    closeQuietly(ws, 1013, 'rate_limited');
-    return;
-  }
   log('socket.open', { role, ip: ws.ip.slice(0, 64) });
 
   ws.on('pong', () => { ws.isAlive = true; });
