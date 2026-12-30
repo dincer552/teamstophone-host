@@ -291,11 +291,11 @@ namespace TeamToPhone
             bool accepted = false;
 
             if (!string.IsNullOrEmpty(pairSecret) && incomingPairId == pairId &&
-                !string.IsNullOrEmpty(deviceId) && IsValidNonce(nonce) &&
-                RememberBounded(connectNonceOrder, connectNonceSeen, deviceId, nonce, 512))
+                !string.IsNullOrEmpty(deviceId) && IsValidNonce(nonce))
             {
                 string signed = "TTP1|device-connect|" + hostId + "|" + pairId + "|" + deviceId + "|" + nonce;
-                accepted = RelayCrypto.VerifyProof(pairSecret, signed, proof);
+                accepted = RelayCrypto.VerifyProof(pairSecret, signed, proof) &&
+                    RememberBounded(connectNonceOrder, connectNonceSeen, deviceId, nonce, 512);
             }
 
             string responseProof = "";
@@ -331,7 +331,7 @@ namespace TeamToPhone
                 (envelope = envelopeValue as Dictionary<string, object>) == null) return;
 
             string mac = Value(envelope, "mac");
-            if (string.IsNullOrEmpty(mac) || !RememberEnvelope(deviceId, mac)) return;
+            if (string.IsNullOrEmpty(mac)) return;
 
             string plain;
             try
@@ -342,6 +342,7 @@ namespace TeamToPhone
             {
                 return;
             }
+            if (!RememberEnvelope(deviceId, mac)) return;
 
             Dictionary<string, object> request;
             try { request = json.Deserialize<Dictionary<string, object>>(plain); }
