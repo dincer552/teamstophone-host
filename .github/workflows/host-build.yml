@@ -1,0 +1,66 @@
+name: TeamToPhone Host Build
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "desktop/**"
+      - "build-desktop.bat"
+      - ".github/workflows/host-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build Windows Host
+        shell: pwsh
+        run: |
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          if (!(Test-Path $csc)) {
+            $csc = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+          }
+          if (!(Test-Path $csc)) {
+            throw "Microsoft .NET Framework C# compiler not found."
+          }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $args = @(
+            "/nologo",
+            "/target:winexe",
+            "/optimize+",
+            "/out:dist\TeamToPhone.exe",
+            "/resource:desktop\TeamToPhone\web\index.html,index.html",
+            "/r:System.dll",
+            "/r:System.Core.dll",
+            "/r:System.Web.Extensions.dll",
+            "/r:System.Security.dll",
+            "/r:System.Windows.Forms.dll",
+            "/r:System.Drawing.dll",
+            "desktop\TeamToPhone\Program.cs",
+            "desktop\TeamToPhone\TeamsStore.cs",
+            "desktop\TeamToPhone\HttpServer.cs",
+            "desktop\TeamToPhone\RelayClient.cs",
+            "desktop\TeamToPhone\LevelDb.cs",
+            "desktop\TeamToPhone\V8Deser.cs"
+          )
+          & $csc @args
+          if ($LASTEXITCODE -ne 0) {
+            throw "Host compilation failed."
+          }
+          Get-FileHash dist\TeamToPhone.exe -Algorithm SHA256 | Format-List
+
+      - name: Upload Host executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: TeamToPhone-Host-\${{ github.sha }}
+          path: dist/TeamToPhone.exe
+          if-no-files-found: error
+          retention-days: 14
