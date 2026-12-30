@@ -301,6 +301,7 @@ namespace TeamToPhone
                             teamsDir = found;
                             store = new TeamsStore(found);
                             store.Refresh();
+                            if (relay != null) StartRelay();
                         }
                         else
                         {
