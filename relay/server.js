@@ -156,13 +156,10 @@ function clearPending(connectionId) {
   return item;
 }
 
-function removeHost(hostId, ws) {
-  const current = hosts.get(hostId);
-  if (!current || current.ws !== ws) return;
-  hosts.delete(hostId);
+function clearHostDependents(hostId, reason) {
   const map = devices.get(hostId);
   if (map) {
-    for (const deviceWs of map.values()) closeQuietly(deviceWs, 1012, 'host_offline');
+    for (const deviceWs of map.values()) closeQuietly(deviceWs, 1012, reason);
     devices.delete(hostId);
   }
   for (const [id, item] of pending) {
@@ -170,8 +167,16 @@ function removeHost(hostId, ws) {
       clearTimeout(item.timer);
       pending.delete(id);
       sendError(item.ws, 'host_offline');
+      closeQuietly(item.ws, 1012, reason);
     }
   }
+}
+
+function removeHost(hostId, ws) {
+  const current = hosts.get(hostId);
+  if (!current || current.ws !== ws) return;
+  hosts.delete(hostId);
+  clearHostDependents(hostId, 'host_offline');
   log('host.disconnected', { host: hostId.slice(0, 12) });
 }
 
@@ -248,7 +253,10 @@ function handleHostRegistration(ws, message) {
     }
 
     const old = hosts.get(hostId);
-    if (old && old.ws !== ws) closeQuietly(old.ws, 4001, 'replaced_by_new_session');
+    if (old && old.ws !== ws) {
+      closeQuietly(old.ws, 4001, 'replaced_by_new_session');
+      clearHostDependents(hostId, 'host_reconnected');
+    }
     ws.hostId = hostId;
     ws.hostAuth = true;
     hosts.set(hostId, { ws, pairId: '' });
@@ -450,7 +458,18 @@ function handleSocket(ws, role, req) {
   log('socket.open', { role, ip: ws.ip.slice(0, 64) });
 
   ws.on('pong', () => { ws.isAlive = true; });
+  ws.messageRate = { start: Date.now(), count: 0 };
   ws.on('message', (data, isBinary) => {
+    const now = Date.now();
+    if (now - ws.messageRate.start > RATE_WINDOW_MS) {
+      ws.messageRate = { start: now, count: 0 };
+    }
+    ws.messageRate.count += 1;
+    if (ws.messageRate.count > 300) {
+      sendError(ws, 'message_rate_limited');
+      closeQuietly(ws, 1013, 'message_rate_limited');
+      return;
+    }
     try {
       const parsed = parseMessage(data, isBinary);
       if (role === 'host') onHostMessage(ws, parsed.raw, parsed.value);
