@@ -60,7 +60,7 @@ jobs:
       - name: Upload Host executable
         uses: actions/upload-artifact@v4
         with:
-          name: TeamToPhone-Host-\${{ github.sha }}
+          name: TeamToPhone-Host
           path: dist/TeamToPhone.exe
           if-no-files-found: error
           retention-days: 14
