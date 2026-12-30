@@ -41,3 +41,35 @@ Yalnızca kurumun açık onayı alındıktan sonra tasarla. Host dışarıya do�
 
 ## Çalışma kuralı
 Önce denetim raporunu ve mimari öneriyi hazırla. Kullanıcı onayı olmadan kod değişikliği, commit, push, release, sunucu kurulumu veya veri aktarımı yapma. Gerçek şirket mesajlarını test çıktısına koyma.
+
+
+## Ek görev: Qoder benzeri masaüstü–telefon–sunucu mimarisi ve Azure VM değerlendirmesi
+
+Kullanıcının gözlemi: Qoder masaüstü uygulaması ve telefon uygulaması aynı hesaba bağlı şekilde çalışabiliyor; masaüstünde üretilen çıktılar telefonda da görülebiliyor. Biz de TeamToPhone için benzer bir eşitleme/relay mimarisi kurmak istiyoruz. Bunun Qoder'ın gerçek iç mimarisi olduğu varsayılmamalı; yalnızca gözlemlenebilir davranıştan hareketle olası mimariler karşılaştırılmalı.
+
+### İncelenecek sorular
+1. Qoder'ın kamuya açık dokümantasyonunda veya kullanıcıya açık ayarlarında masaüstü ve mobil arasında senkronizasyonun nasıl açıklandığını araştır. Kaynak göster; doğrulanamayan iç mimariyi gerçekmiş gibi sunma.
+2. Kullanıcının kendi Windows bilgisayarında Qoder masaüstü uygulaması çalışırken hangi yerel TCP portlarının dinlendiğini, hangi süreçlerin bu portlara sahip olduğunu salt okunur şekilde envanterle. Yalnızca port numarası, bind adresi, süreç adı/PID ve bağlantı yönü gibi teknik metaveriyi raporla.
+3. Qoder'ın yerel portu varsa bunun belgelenmiş/resmî bir API olup olmadığını ayırt et. Yalnızca resmî veya kullanıcı tarafından yetkilendirilmiş arayüzleri değerlendir. Kimlik doğrulamayı atlatma, TLS trafiğini çözme, token/çerez/session ele geçirme, özel protokolü tersine mühendislikle kopyalama veya Qoder servisinden içerik çekme yapma.
+4. Bizim TeamToPhone host uygulamamızın 5088 (veya dinamik seçilen) portundaki mevcut API'sinin hangi güvenli ve sınırlı bilgileri sunduğunu belirle: ping, host durumu, sohbet listesi ve mesaj uçları. Gerçek mesajları rapora dahil etme. Bu portu Qoder portuyla karıştırma.
+5. Azure VM'miz (kullanıcının mevcut VM'i) relay için kullanılabilir mi? Kaynak tüketimi, ağ erişimi, güvenlik, bakım, TLS, kimlik doğrulama ve olası maliyetleri değerlendir. VM'nin mevcut servisleriyle port çakışması ve kaynak sınırlarını salt okunur kontrol et; servis durdurma/yeniden başlatma veya kurulum yapma.
+6. Üç mimariyi karşılaştır:
+   - A: Aynı LAN'da doğrudan host → telefon.
+   - B: Host → Azure VM'ye dışarı yönlü TLS/WebSocket bağlantısı; telefon → VM'ye TLS bağlantısı; VM yalnızca eşleştirilmiş oturumlar arasında relay.
+   - C: VM'de mesajları depolayan merkezi sunucu.
+   Tercih olarak B'yi değerlendir; ancak şirket Teams verisinin kişisel Azure VM'ye aktarılması için kurum BT/veri güvenliği onayı gerektiğini açıkça belirt. Onay yoksa A ile sınırlı kal.
+7. Relay için önerilen protokolü tarif et: cihaz eşleştirme ve iptal, kısa ömürlü erişim belirteci, host tarafından başlatılan outbound bağlantı, TLS doğrulaması, mümkünse host-telefon uçtan uca şifreleme, replay koruması, rate limit, minimum metadata ve içerik loglamama. Mesajları VM diskine/veritabanına yazma.
+8. Host'un yerel portundan veya Azure VM'deki bir porttan bilgi alınabilecekse hangi endpoint, kimlik doğrulama ve veri kapsamıyla alınacağını açıkla. Yetkisiz port taraması veya üçüncü taraf uygulama verisi toplama yapma.
+
+### Rapor formatı
+- Doğrulanan bulgular / kaynaklar
+- Henüz doğrulanamayan varsayımlar
+- Yerel port envanteri (hassas içerik olmadan)
+- Azure VM uygunluk tablosu
+- A/B/C mimari karşılaştırması
+- Önerilen veri akışı ve güvenlik sınırları
+- Uygulama adımları ve test planı
+- Kurum onayı gerektiren noktalar
+
+### Ek çalışma kısıtı
+Bu ek görev de yalnızca denetim ve tasarım içindir. Kullanıcı açıkça onaylamadan kod, firewall, Azure VM, DNS, TLS sertifikası, servis, port veya GitHub release değişikliği yapma. Gerçek Teams mesajlarını, kullanıcı bilgilerini, tokenları veya Qoder oturum verilerini hiçbir rapora yazma.
