@@ -21,6 +21,10 @@ namespace TeamToPhone
         readonly HashSet<string> connectedDevices = new HashSet<string>();
         readonly Dictionary<string, Queue<string>> replayOrder = new Dictionary<string, Queue<string>>();
         readonly Dictionary<string, HashSet<string>> replaySeen = new Dictionary<string, HashSet<string>>();
+        readonly Dictionary<string, Queue<string>> requestOrder = new Dictionary<string, Queue<string>>();
+        readonly Dictionary<string, HashSet<string>> requestSeen = new Dictionary<string, HashSet<string>>();
+        readonly Dictionary<string, Queue<string>> connectNonceOrder = new Dictionary<string, Queue<string>>();
+        readonly Dictionary<string, HashSet<string>> connectNonceSeen = new Dictionary<string, HashSet<string>>();
         Thread worker;
         ClientWebSocket activeSocket;
         volatile bool stopping;
@@ -287,7 +291,8 @@ namespace TeamToPhone
             bool accepted = false;
 
             if (!string.IsNullOrEmpty(pairSecret) && incomingPairId == pairId &&
-                !string.IsNullOrEmpty(deviceId) && !string.IsNullOrEmpty(nonce))
+                !string.IsNullOrEmpty(deviceId) && IsValidNonce(nonce) &&
+                RememberBounded(connectNonceOrder, connectNonceSeen, deviceId, nonce, 512))
             {
                 string signed = "TTP1|device-connect|" + hostId + "|" + pairId + "|" + deviceId + "|" + nonce;
                 accepted = RelayCrypto.VerifyProof(pairSecret, signed, proof);
@@ -345,7 +350,8 @@ namespace TeamToPhone
 
             string requestId = Value(request, "requestId");
             string operation = Value(request, "operation");
-            if (string.IsNullOrEmpty(requestId)) return;
+            if (string.IsNullOrEmpty(requestId) ||
+                !RememberBounded(requestOrder, requestSeen, deviceId, requestId, 1024)) return;
 
             string response;
             if (operation == "state.get")
@@ -382,28 +388,44 @@ namespace TeamToPhone
 
         bool RememberEnvelope(string deviceId, string mac)
         {
-            lock (replaySeen)
+            return RememberBounded(replayOrder, replaySeen, deviceId, mac, 1024);
+        }
+
+        static bool RememberBounded(Dictionary<string, Queue<string>> orders,
+            Dictionary<string, HashSet<string>> sets, string scope, string value, int maximum)
+        {
+            lock (sets)
             {
                 HashSet<string> seen;
                 Queue<string> order;
-                if (!replaySeen.TryGetValue(deviceId, out seen))
+                if (!sets.TryGetValue(scope, out seen))
                 {
                     seen = new HashSet<string>();
                     order = new Queue<string>();
-                    replaySeen[deviceId] = seen;
-                    replayOrder[deviceId] = order;
+                    sets[scope] = seen;
+                    orders[scope] = order;
                 }
-                else order = replayOrder[deviceId];
+                else order = orders[scope];
 
-                if (!seen.Add(mac)) return false;
-                order.Enqueue(mac);
-                while (order.Count > 1024)
+                if (!seen.Add(value)) return false;
+                order.Enqueue(value);
+                while (order.Count > maximum)
                 {
                     string old = order.Dequeue();
                     seen.Remove(old);
                 }
                 return true;
             }
+        }
+
+        static bool IsValidNonce(string value)
+        {
+            try
+            {
+                byte[] nonce = RelayCrypto.Base64UrlDecode(value);
+                return nonce.Length >= 16 && nonce.Length <= 64;
+            }
+            catch { return false; }
         }
 
         void SendEncrypted(ClientWebSocket socket, string deviceId, string plaintext)
