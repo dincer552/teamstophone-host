@@ -280,6 +280,7 @@ namespace TeamToPhone
         void HandleDeviceConnect(ClientWebSocket socket, Dictionary<string, object> item)
         {
             string deviceId = Value(item, "deviceId");
+            string connectionId = Value(item, "connectionId");
             string incomingPairId = Value(item, "pairId");
             string nonce = Value(item, "nonce");
             string proof = Value(item, "proof");
@@ -302,7 +303,8 @@ namespace TeamToPhone
             }
 
             Send(socket, "{\"type\":\"host.device.auth.result\",\"protocol\":1,\"hostId\":" +
-                HttpServer.JsonStr(hostId) + ",\"deviceId\":" + HttpServer.JsonStr(deviceId) +
+                HttpServer.JsonStr(hostId) + ",\"connectionId\":" + HttpServer.JsonStr(connectionId) +
+                ",\"deviceId\":" + HttpServer.JsonStr(deviceId) +
                 ",\"accepted\":" + (accepted ? "true" : "false") +
                 ",\"nonce\":" + HttpServer.JsonStr(nonce) +
                 ",\"proof\":" + HttpServer.JsonStr(responseProof) + "}");
