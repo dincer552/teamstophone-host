@@ -13,7 +13,7 @@ namespace TeamToPhone
     /// <summary>Tiny HTTP/1.1 server on a raw TcpListener (no admin URL ACL needed).</summary>
     public class HttpServer
     {
-        public const string AppVersion = "1.0.2";
+        public const string AppVersion = "1.1.0";
 
         TeamsStore store;
         public readonly string Token;
@@ -306,6 +306,20 @@ namespace TeamToPhone
             if (bodyBytes.Length > 0) ns.Write(bodyBytes, 0, bodyBytes.Length);
             ns.Flush();
             return status;
+        }
+
+        /// <summary>Returns the current snapshot for the authenticated Relay transport.</summary>
+        public string ExportStateJson()
+        {
+            return BuildState();
+        }
+
+        /// <summary>Returns one message page for the authenticated Relay transport.</summary>
+        public string ExportMessagesJson(string chatId, string beforeKey, int limit)
+        {
+            if (limit < 1) limit = 60;
+            if (limit > 300) limit = 300;
+            return BuildMessages(chatId, beforeKey, limit);
         }
 
         string BuildState()
