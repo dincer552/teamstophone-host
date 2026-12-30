@@ -28,11 +28,9 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: "24"
-          cache: npm
-          cache-dependency-path: relay/package-lock.json
       - name: Install dependencies
         working-directory: relay
-        run: npm ci
+        run: npm install --no-audit --no-fund
       - name: Run Relay integration tests
         working-directory: relay
         run: npm test
