@@ -209,7 +209,16 @@ namespace TeamToPhone
             {
                 string newId = Value(item, "hostId");
                 string credential = Value(item, "credential");
-                if (!string.IsNullOrEmpty(newId)) hostId = newId;
+                if (string.IsNullOrEmpty(newId))
+                    throw new InvalidDataException("Relay yanıtında Host kimliği yok.");
+
+                if (type == "host.registered" && string.IsNullOrEmpty(credential))
+                    throw new InvalidDataException("Relay ilk kayıtta Host kimlik bilgisi döndürmedi.");
+
+                if (type == "host.ready" && !string.IsNullOrEmpty(hostId) && newId != hostId)
+                    throw new InvalidDataException("Relay farklı bir Host kimliği döndürdü.");
+
+                hostId = newId;
                 if (!string.IsNullOrEmpty(credential))
                 {
                     hostCredential = credential;
