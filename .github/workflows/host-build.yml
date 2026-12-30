@@ -58,6 +58,24 @@ jobs:
           }
           Get-FileHash dist\TeamToPhone.exe -Algorithm SHA256 | Format-List
 
+          $testArgs = @(
+            "/nologo",
+            "/target:exe",
+            "/out:dist\RelayCryptoTests.exe",
+            "/r:System.dll",
+            "/r:System.Web.Extensions.dll",
+            "/r:dist\TeamToPhone.exe",
+            "tests\RelayCryptoTests.cs"
+          )
+          & $csc @testArgs
+          if ($LASTEXITCODE -ne 0) {
+            throw "Relay crypto test compilation failed."
+          }
+          & dist\RelayCryptoTests.exe
+          if ($LASTEXITCODE -ne 0) {
+            throw "Relay crypto tests failed."
+          }
+
       - name: Upload Host executable
         uses: actions/upload-artifact@v4
         with:
