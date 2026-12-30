@@ -223,5 +223,8 @@ test('relay enrolls one Host, routes encrypted envelopes, and stores no messages
   const resumed = await nextJson(resumedHost);
   assert.equal(resumed.type, 'host.ready');
   assert.equal(resumed.hostId, hostId);
+  if (device.readyState !== WebSocket.CLOSED) {
+    await new Promise(resolve => device.once('close', resolve));
+  }
   assert.equal(device.readyState, WebSocket.CLOSED);
 });
