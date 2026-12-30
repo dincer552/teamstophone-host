@@ -40,6 +40,7 @@ namespace TeamToPhone
         public static string CreateProof(string secret, string value)
         {
             byte[] key = Base64UrlDecode(secret);
+            EnsureSecret(key);
             using (HMACSHA256 hmac = new HMACSHA256(key))
                 return Base64UrlEncode(hmac.ComputeHash(Encoding.UTF8.GetBytes(value ?? "")));
         }
@@ -58,6 +59,7 @@ namespace TeamToPhone
         public static string EncryptJson(string plaintext, string pairId, string deviceId, string secret)
         {
             byte[] secretBytes = Base64UrlDecode(secret);
+            EnsureSecret(secretBytes);
             byte[] encKey, macKey;
             DeriveKeys(secretBytes, pairId, deviceId, out encKey, out macKey);
             byte[] iv = new byte[16];
@@ -139,6 +141,12 @@ namespace TeamToPhone
             Array.Clear(encKey, 0, encKey.Length);
             Array.Clear(macKey, 0, macKey.Length);
             return Encoding.UTF8.GetString(clear);
+        }
+
+        static void EnsureSecret(byte[] secret)
+        {
+            if (secret == null || secret.Length != 32)
+                throw new CryptographicException("Pair secret must contain exactly 32 random bytes.");
         }
 
         static void DeriveKeys(byte[] secret, string pairId, string deviceId, out byte[] encKey, out byte[] macKey)
