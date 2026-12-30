@@ -198,6 +198,7 @@ namespace TeamToPhone
                     return;
                 }
                 SaveConfig();
+                UpdatePairInvite();
                 StartRelay();
             };
             form.Controls.Add(btnConnect);
