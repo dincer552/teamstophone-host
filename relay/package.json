@@ -1,0 +1,17 @@
+{
+  "name": "teamtophone-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ephemeral encrypted message relay for TeamToPhone Host and Android",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ws": "8.18.3"
+  }
+}
