@@ -1,0 +1,38 @@
+name: TeamToPhone Relay CI
+
+on:
+  push:
+    branches:
+      - "feature/google-cloud-relay"
+      - "main"
+    paths:
+      - "relay/**"
+      - ".github/workflows/relay-ci.yml"
+  pull_request:
+    paths:
+      - "relay/**"
+      - ".github/workflows/relay-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+      - name: Install dependencies
+        working-directory: relay
+        run: npm ci
+      - name: Run Relay integration tests
+        working-directory: relay
+        run: npm test
