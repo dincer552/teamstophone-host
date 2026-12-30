@@ -308,6 +308,20 @@ namespace TeamToPhone
             return status;
         }
 
+        /// <summary>Returns the current snapshot for the authenticated Relay transport.</summary>
+        public string ExportStateJson()
+        {
+            return BuildState();
+        }
+
+        /// <summary>Returns one message page for the authenticated Relay transport.</summary>
+        public string ExportMessagesJson(string chatId, string beforeKey, int limit)
+        {
+            if (limit < 1) limit = 60;
+            if (limit > 300) limit = 300;
+            return BuildMessages(chatId, beforeKey, limit);
+        }
+
         string BuildState()
         {
             Snapshot s = store.Current;
