@@ -48,6 +48,7 @@ jobs:
             "desktop\TeamToPhone\TeamsStore.cs",
             "desktop\TeamToPhone\HttpServer.cs",
             "desktop\TeamToPhone\RelayClient.cs",
+            "desktop\TeamToPhone\RelayCrypto.cs",
             "desktop\TeamToPhone\LevelDb.cs",
             "desktop\TeamToPhone\V8Deser.cs"
           )
