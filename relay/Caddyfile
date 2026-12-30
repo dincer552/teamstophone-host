@@ -1,0 +1,4 @@
+35.208.151.239.nip.io {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:3000
+}
