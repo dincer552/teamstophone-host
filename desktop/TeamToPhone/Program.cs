@@ -18,6 +18,8 @@ namespace TeamToPhone
         static string enrollmentToken = "";
         static string hostId = "";
         static string hostCredential = "";
+        static string pairId = "";
+        static string pairSecret = "";
         static string configPath;
         static int port = 5088;
         static string legacyToken = "";
@@ -28,6 +30,7 @@ namespace TeamToPhone
         static Label lblHostId;
         static TextBox txtRelayUrl;
         static TextBox txtEnrollment;
+        static TextBox txtPairInvite;
         static Button btnConnect;
         static Thread refreshThread;
         static volatile bool shuttingDown;
@@ -86,6 +89,8 @@ namespace TeamToPhone
                     else if (key == "enrollmentProtected") enrollmentToken = Unprotect(value);
                     else if (key == "hostId") hostId = value;
                     else if (key == "hostCredentialProtected") hostCredential = Unprotect(value);
+                    else if (key == "pairId") pairId = value;
+                    else if (key == "pairSecretProtected") pairSecret = Unprotect(value);
                 }
             }
             catch { }
@@ -126,6 +131,9 @@ namespace TeamToPhone
                 if (!string.IsNullOrEmpty(hostId)) sb.Append("hostId=").Append(hostId).Append("\r\n");
                 if (!string.IsNullOrEmpty(hostCredential))
                     sb.Append("hostCredentialProtected=").Append(Protect(hostCredential)).Append("\r\n");
+                if (!string.IsNullOrEmpty(pairId)) sb.Append("pairId=").Append(pairId).Append("\r\n");
+                if (!string.IsNullOrEmpty(pairSecret))
+                    sb.Append("pairSecretProtected=").Append(Protect(pairSecret)).Append("\r\n");
                 File.WriteAllText(configPath, sb.ToString(), new UTF8Encoding(false));
             }
             catch (Exception ex)
@@ -138,7 +146,7 @@ namespace TeamToPhone
         {
             form = new Form();
             form.Text = "TeamToPhone Host";
-            form.ClientSize = new Size(560, 355);
+            form.ClientSize = new Size(560, 455);
             form.FormBorderStyle = FormBorderStyle.FixedSingle;
             form.MaximizeBox = false;
             form.StartPosition = FormStartPosition.CenterScreen;
@@ -209,26 +217,91 @@ namespace TeamToPhone
             lblHostId.Text = string.IsNullOrEmpty(hostId) ? "Host kimliği: henüz alınmadı" : "Host kimliği: " + hostId;
             form.Controls.Add(lblHostId);
 
+            Label pairLabel = new Label();
+            pairLabel.Text = "Telefon eşleştirme daveti (yalnızca eşleştireceğiniz telefona aktarın)";
+            pairLabel.Location = new Point(16, 250);
+            pairLabel.Size = new Size(528, 18);
+            form.Controls.Add(pairLabel);
+
+            txtPairInvite = new TextBox();
+            txtPairInvite.Location = new Point(16, 272);
+            txtPairInvite.Size = new Size(528, 54);
+            txtPairInvite.Multiline = true;
+            txtPairInvite.ReadOnly = true;
+            txtPairInvite.ScrollBars = ScrollBars.Vertical;
+            txtPairInvite.Font = new Font("Consolas", 8.5f);
+            form.Controls.Add(txtPairInvite);
+
+            Button btnPair = new Button();
+            btnPair.Text = "Yeni eşleştirme anahtarı";
+            btnPair.Location = new Point(16, 336);
+            btnPair.Size = new Size(190, 30);
+            btnPair.Enabled = !string.IsNullOrEmpty(hostId);
+            btnPair.Click += delegate
+            {
+                if (string.IsNullOrEmpty(hostId))
+                {
+                    MessageBox.Show("Önce Host kaydının tamamlanıp kimlik alması gerekiyor.", "TeamToPhone",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                pairId = Guid.NewGuid().ToString("N");
+                pairSecret = RelayCrypto.NewSecret();
+                SaveConfig();
+                UpdatePairInvite();
+                StartRelay();
+                MessageBox.Show("Yeni eşleştirme anahtarı oluşturuldu. Önceki davet artık geçersizdir.",
+                    "TeamToPhone", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            };
+            form.Controls.Add(btnPair);
+
+            Button btnCopyPair = new Button();
+            btnCopyPair.Text = "Daveti kopyala";
+            btnCopyPair.Location = new Point(214, 336);
+            btnCopyPair.Size = new Size(130, 30);
+            btnCopyPair.Click += delegate
+            {
+                try
+                {
+                    if (!string.IsNullOrEmpty(txtPairInvite.Text))
+                        Clipboard.SetText(txtPairInvite.Text);
+                }
+                catch { }
+            };
+            form.Controls.Add(btnCopyPair);
+
             lblInfo = new Label();
-            lblInfo.Location = new Point(16, 252);
-            lblInfo.Size = new Size(528, 88);
-            lblInfo.Text = "Teams kaynağı: WebView2 IndexedDB (salt okunur)\r\n" +
-                "Mesaj ve sohbet içeriği yerel diskteki Teams önbelleğinden okunur.\r\n" +
-                "Relay bağlantısı yalnızca dışarıya doğru TLS/WebSocket açar; Host üzerinde gelen internet portu açılmaz.";
+            lblInfo.Location = new Point(16, 380);
+            lblInfo.Size = new Size(528, 58);
+            lblInfo.Text = "Teams kaynağı: WebView2 IndexedDB (salt okunur).\r\n" +
+                "Host yalnızca dışarıya doğru TLS/WebSocket bağlantısı açar; gelen internet portu dinlemez.\r\n" +
+                "Eşleştirme sırrı Windows DPAPI ile bu Windows hesabına bağlı şifreli saklanır.";
             form.Controls.Add(lblInfo);
 
             System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
             timer.Interval = 1200;
             timer.Tick += delegate { UpdateUi(); };
             timer.Start();
+            UpdatePairInvite();
             UpdateUi();
+        }
+
+        static void UpdatePairInvite()
+        {
+            if (txtPairInvite == null) return;
+            if (string.IsNullOrEmpty(hostId) || string.IsNullOrEmpty(pairId) || string.IsNullOrEmpty(pairSecret))
+            {
+                txtPairInvite.Text = "Önce Host bağlantısını kurun, ardından yeni eşleştirme anahtarı üretin.";
+                return;
+            }
+            txtPairInvite.Text = "TTP1|" + relayUrl + "|" + hostId + "|" + pairId + "|" + pairSecret;
         }
 
         static void StartRelay()
         {
             StopRelay();
             if (string.IsNullOrEmpty(relayUrl)) return;
-            relay = new RelayClient(store, relayUrl, enrollmentToken, hostId, hostCredential);
+            relay = new RelayClient(store, relayUrl, enrollmentToken, hostId, hostCredential, pairId, pairSecret);
             relay.StatusChanged += SetStatus;
             relay.CredentialsReceived += OnCredentialsReceived;
             relay.Start();
@@ -262,6 +335,7 @@ namespace TeamToPhone
                         txtEnrollment.Text = "";
                         txtEnrollment.Enabled = false;
                         lblHostId.Text = "Host kimliği: " + hostId;
+                        UpdatePairInvite();
                     });
                 }
                 catch { }
