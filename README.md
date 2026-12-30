@@ -9,6 +9,12 @@ Teams önbelleğini (WebView2 IndexedDB) salt okunur şekilde okur, yerel ağda 
 - `desktop/TeamToPhone/*.cs` — kaynak kod (C#)
 - `build-desktop.bat` — EXE'yi yeniden derler
 
+## Güvenlik notu
+
+Mevcut sürüm yerel ağda şifresiz HTTP kullanır ve token'ı URL parametresiyle taşır. Bu nedenle yalnızca güvendiğiniz özel ağda deneyin; şirket ağı veya internet üzerinden kullanmadan önce TLS, daha güçlü kimlik doğrulama ve kurum BT onayı gereklidir. Portu internete açmayın. Ayrı ağlardan erişim için relay henüz uygulanmış değildir.
+
+Qoder ile yapılacak teknik denetim ve güvenli bağlantı geliştirme planı için [QODER_TASK.md](QODER_TASK.md) dosyasına bakın.
+
 ## Kullanım
 
 1. `dist/TeamToPhone.exe` dosyasını çalıştırın. Microsoft Teams açık ve oturum açık olmalıdır (sohbetler önbelleğe geldikçe otomatik yenilenir; ajan 8 saniyede bir değişiklikleri kontrol eder).
