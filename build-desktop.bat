@@ -9,7 +9,7 @@ if not exist "dist" mkdir dist
   /r:System.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Security.dll ^
   /r:System.Windows.Forms.dll /r:System.Drawing.dll ^
   desktop\TeamToPhone\Program.cs desktop\TeamToPhone\TeamsStore.cs desktop\TeamToPhone\HttpServer.cs ^
-  desktop\TeamToPhone\RelayClient.cs desktop\TeamToPhone\LevelDb.cs desktop\TeamToPhone\V8Deser.cs
+  desktop\TeamToPhone\RelayClient.cs desktop\TeamToPhone\RelayCrypto.cs desktop\TeamToPhone\LevelDb.cs desktop\TeamToPhone\V8Deser.cs
 if errorlevel 1 (
   echo DERLEME HATASI
   exit /b 1
