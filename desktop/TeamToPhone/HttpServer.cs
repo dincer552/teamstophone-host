@@ -13,7 +13,7 @@ namespace TeamToPhone
     /// <summary>Tiny HTTP/1.1 server on a raw TcpListener (no admin URL ACL needed).</summary>
     public class HttpServer
     {
-        public const string AppVersion = "1.0.2";
+        public const string AppVersion = "1.1.0";
 
         TeamsStore store;
         public readonly string Token;
