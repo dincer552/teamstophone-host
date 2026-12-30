@@ -9,8 +9,7 @@ using System.Web.Script.Serialization;
 namespace TeamToPhone
 {
     /// <summary>
-    /// Outbound-only TLS WebSocket client for the TeamToPhone Relay.
-    /// It never opens an inbound listener and never logs message contents or credentials.
+    /// Outbound-only TLS WebSocket client. Message payloads are encrypted before they reach the Relay.
     /// </summary>
     public sealed class RelayClient : IDisposable
     {
@@ -19,18 +18,24 @@ namespace TeamToPhone
         readonly string relayUrl;
         readonly object sendLock = new object();
         readonly JavaScriptSerializer json;
+        readonly HashSet<string> connectedDevices = new HashSet<string>();
+        readonly Dictionary<string, Queue<string>> replayOrder = new Dictionary<string, Queue<string>>();
+        readonly Dictionary<string, HashSet<string>> replaySeen = new Dictionary<string, HashSet<string>>();
         Thread worker;
         ClientWebSocket activeSocket;
         volatile bool stopping;
         string enrollmentToken;
         string hostId;
         string hostCredential;
+        string pairId;
+        string pairSecret;
         long lastNotifiedUpdate;
 
         public event Action<string> StatusChanged;
         public event Action<string, string> CredentialsReceived;
 
-        public RelayClient(TeamsStore source, string url, string enrollment, string existingHostId, string existingCredential)
+        public RelayClient(TeamsStore source, string url, string enrollment, string existingHostId,
+            string existingCredential, string existingPairId, string existingPairSecret)
         {
             store = source;
             dataApi = new HttpServer(source, "");
@@ -38,6 +43,8 @@ namespace TeamToPhone
             enrollmentToken = enrollment ?? "";
             hostId = existingHostId ?? "";
             hostCredential = existingCredential ?? "";
+            pairId = existingPairId ?? "";
+            pairSecret = existingPairSecret ?? "";
             json = new JavaScriptSerializer();
             json.MaxJsonLength = 2 * 1024 * 1024;
         }
@@ -79,6 +86,7 @@ namespace TeamToPhone
             }
             catch { }
             worker = null;
+            lock (connectedDevices) connectedDevices.Clear();
         }
 
         void Run()
@@ -95,7 +103,7 @@ namespace TeamToPhone
                         Uri endpoint = BuildEndpoint(relayUrl);
                         socket.ConnectAsync(endpoint, CancellationToken.None).Wait(15000);
                         retrySeconds = 2;
-                        SetStatus("Relay bağlantısı kuruldu; kimlik doğrulanıyor.");
+                        SetStatus("Relay bağlantısı kuruldu; Host kimliği doğrulanıyor.");
 
                         if (!string.IsNullOrEmpty(hostId) && !string.IsNullOrEmpty(hostCredential))
                         {
@@ -128,6 +136,7 @@ namespace TeamToPhone
                 finally
                 {
                     activeSocket = null;
+                    lock (connectedDevices) connectedDevices.Clear();
                 }
 
                 if (!stopping)
@@ -204,8 +213,8 @@ namespace TeamToPhone
                     Action<string, string> callback = CredentialsReceived;
                     if (callback != null) callback(hostId, hostCredential);
                 }
-                SetStatus("Relay bağlı · Host kimliği doğrulandı" +
-                    (string.IsNullOrEmpty(hostId) ? "" : " · " + hostId));
+                SetStatus("Relay bağlı · Host kimliği doğrulandı");
+                RegisterPairing(socket);
                 NotifySnapshotChanged(socket);
                 return;
             }
@@ -218,21 +227,37 @@ namespace TeamToPhone
 
             if (type == "request")
             {
-                HandleRequest(socket, item);
+                // Compatibility response for health checks only; application data must use E2E envelopes.
+                string requestId = Value(item, "requestId");
+                Send(socket, "{\"type\":\"response\",\"requestId\":" +
+                    HttpServer.JsonStr(requestId) + ",\"ok\":false,\"error\":\"encrypted_device_channel_required\"}");
+                return;
+            }
+
+            if (type == "device.connect")
+            {
+                HandleDeviceConnect(socket, item);
+                return;
+            }
+
+            if (type == "device.request")
+            {
+                HandleDeviceRequest(socket, item);
+                return;
+            }
+
+            if (type == "device.disconnect")
+            {
+                string disconnectedId = Value(item, "deviceId");
+                lock (connectedDevices) connectedDevices.Remove(disconnectedId);
                 return;
             }
 
             if (type == "ping")
             {
                 Send(socket, "{\"type\":\"pong\",\"time\":" +
-                    DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString() + "}");
-                return;
-            }
-
-            if (type == "pairing.updated")
-            {
-                // Pairing metadata is handled by a later UI phase; do not log its contents.
-                SetStatus("Relay bağlı · Cihaz eşleştirme durumu güncellendi.");
+                    ((long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds).ToString(
+                        System.Globalization.CultureInfo.InvariantCulture) + "}");
                 return;
             }
 
@@ -243,42 +268,149 @@ namespace TeamToPhone
             }
         }
 
-        void HandleRequest(ClientWebSocket socket, Dictionary<string, object> item)
+        void RegisterPairing(ClientWebSocket socket)
         {
-            string requestId = Value(item, "requestId");
-            string operation = Value(item, "operation");
-            if (string.IsNullOrEmpty(requestId))
-                throw new InvalidDataException("Relay isteğinde requestId yok.");
+            if (!string.IsNullOrEmpty(pairId) && !string.IsNullOrEmpty(pairSecret))
+            {
+                Send(socket, "{\"type\":\"host.pairing.ready\",\"protocol\":1,\"hostId\":" +
+                    HttpServer.JsonStr(hostId) + ",\"pairId\":" + HttpServer.JsonStr(pairId) + "}");
+            }
+        }
 
-            string payload;
+        void HandleDeviceConnect(ClientWebSocket socket, Dictionary<string, object> item)
+        {
+            string deviceId = Value(item, "deviceId");
+            string incomingPairId = Value(item, "pairId");
+            string nonce = Value(item, "nonce");
+            string proof = Value(item, "proof");
+            bool accepted = false;
+
+            if (!string.IsNullOrEmpty(pairSecret) && incomingPairId == pairId &&
+                !string.IsNullOrEmpty(deviceId) && !string.IsNullOrEmpty(nonce))
+            {
+                string signed = "TTP1|device-connect|" + hostId + "|" + pairId + "|" + deviceId + "|" + nonce;
+                accepted = RelayCrypto.VerifyProof(pairSecret, signed, proof);
+            }
+
+            string responseProof = "";
+            if (accepted)
+            {
+                string signed = "TTP1|host-accept|" + hostId + "|" + pairId + "|" + deviceId + "|" + nonce;
+                responseProof = RelayCrypto.CreateProof(pairSecret, signed);
+                lock (connectedDevices) connectedDevices.Add(deviceId);
+                SetStatus("Relay bağlı · Eşleştirilmiş telefon bağlantı kurdu.");
+            }
+
+            Send(socket, "{\"type\":\"host.device.auth.result\",\"protocol\":1,\"hostId\":" +
+                HttpServer.JsonStr(hostId) + ",\"deviceId\":" + HttpServer.JsonStr(deviceId) +
+                ",\"accepted\":" + (accepted ? "true" : "false") +
+                ",\"nonce\":" + HttpServer.JsonStr(nonce) +
+                ",\"proof\":" + HttpServer.JsonStr(responseProof) + "}");
+        }
+
+        void HandleDeviceRequest(ClientWebSocket socket, Dictionary<string, object> item)
+        {
+            string deviceId = Value(item, "deviceId");
+            string incomingPairId = Value(item, "pairId");
+            lock (connectedDevices)
+            {
+                if (!connectedDevices.Contains(deviceId)) return;
+            }
+            if (incomingPairId != pairId || string.IsNullOrEmpty(pairSecret)) return;
+
+            Dictionary<string, object> envelope;
+            object envelopeValue;
+            if (!item.TryGetValue("envelope", out envelopeValue) ||
+                (envelope = envelopeValue as Dictionary<string, object>) == null) return;
+
+            string mac = Value(envelope, "mac");
+            if (string.IsNullOrEmpty(mac) || !RememberEnvelope(deviceId, mac)) return;
+
+            string plain;
+            try
+            {
+                plain = RelayCrypto.DecryptJson(envelope, pairId, deviceId, pairSecret);
+            }
+            catch
+            {
+                return;
+            }
+
+            Dictionary<string, object> request;
+            try { request = json.Deserialize<Dictionary<string, object>>(plain); }
+            catch { return; }
+            if (request == null) return;
+
+            string requestId = Value(request, "requestId");
+            string operation = Value(request, "operation");
+            if (string.IsNullOrEmpty(requestId)) return;
+
+            string response;
             if (operation == "state.get")
             {
-                payload = dataApi.ExportStateJson();
+                response = "{\"type\":\"response\",\"requestId\":" +
+                    HttpServer.JsonStr(requestId) + ",\"ok\":true,\"payload\":" +
+                    dataApi.ExportStateJson() + "}";
             }
             else if (operation == "messages.get")
             {
-                string chat = Value(item, "chatId");
-                string before = Value(item, "before");
+                string chat = Value(request, "chatId");
+                string before = Value(request, "before");
                 int limit = 60;
                 object limitValue;
-                if (item.TryGetValue("limit", out limitValue))
+                if (request.TryGetValue("limit", out limitValue))
                 {
                     int parsed;
                     if (int.TryParse(Convert.ToString(limitValue), out parsed)) limit = parsed;
                 }
                 if (limit < 1) limit = 60;
                 if (limit > 300) limit = 300;
-                payload = dataApi.ExportMessagesJson(chat, before, limit);
+                response = "{\"type\":\"response\",\"requestId\":" +
+                    HttpServer.JsonStr(requestId) + ",\"ok\":true,\"payload\":" +
+                    dataApi.ExportMessagesJson(chat, before, limit) + "}";
             }
             else
             {
-                Send(socket, "{\"type\":\"response\",\"requestId\":" +
-                    HttpServer.JsonStr(requestId) + ",\"ok\":false,\"error\":\"unsupported_operation\"}");
-                return;
+                response = "{\"type\":\"response\",\"requestId\":" +
+                    HttpServer.JsonStr(requestId) + ",\"ok\":false,\"error\":\"unsupported_operation\"}";
             }
 
-            Send(socket, "{\"type\":\"response\",\"requestId\":" +
-                HttpServer.JsonStr(requestId) + ",\"ok\":true,\"payload\":" + payload + "}");
+            SendEncrypted(socket, deviceId, response);
+        }
+
+        bool RememberEnvelope(string deviceId, string mac)
+        {
+            lock (replaySeen)
+            {
+                HashSet<string> seen;
+                Queue<string> order;
+                if (!replaySeen.TryGetValue(deviceId, out seen))
+                {
+                    seen = new HashSet<string>();
+                    order = new Queue<string>();
+                    replaySeen[deviceId] = seen;
+                    replayOrder[deviceId] = order;
+                }
+                else order = replayOrder[deviceId];
+
+                if (!seen.Add(mac)) return false;
+                order.Enqueue(mac);
+                while (order.Count > 1024)
+                {
+                    string old = order.Dequeue();
+                    seen.Remove(old);
+                }
+                return true;
+            }
+        }
+
+        void SendEncrypted(ClientWebSocket socket, string deviceId, string plaintext)
+        {
+            string envelope = RelayCrypto.EncryptJson(plaintext, pairId, deviceId, pairSecret);
+            Send(socket, "{\"type\":\"host.data\",\"hostId\":" + HttpServer.JsonStr(hostId) +
+                ",\"pairId\":" + HttpServer.JsonStr(pairId) +
+                ",\"deviceId\":" + HttpServer.JsonStr(deviceId) +
+                ",\"envelope\":" + envelope + "}");
         }
 
         public void NotifySnapshotChanged()
@@ -294,8 +426,16 @@ namespace TeamToPhone
             {
                 long updated = store.Current.UpdatedAt;
                 if (updated <= 0 || updated == lastNotifiedUpdate) return;
-                Send(socket, "{\"type\":\"host.snapshot.changed\",\"updatedAt\":" +
-                    updated.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}");
+                string plain = "{\"type\":\"snapshot.changed\",\"updatedAt\":" +
+                    updated.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}";
+                string[] devices;
+                lock (connectedDevices)
+                {
+                    devices = new string[connectedDevices.Count];
+                    connectedDevices.CopyTo(devices);
+                }
+                foreach (string deviceId in devices)
+                    SendEncrypted(socket, deviceId, plain);
                 lastNotifiedUpdate = updated;
             }
             catch { }
