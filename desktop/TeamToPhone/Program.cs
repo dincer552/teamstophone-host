@@ -21,8 +21,6 @@ namespace TeamToPhone
         static string pairId = "";
         static string pairSecret = "";
         static string configPath;
-        static int port = 5088;
-        static string legacyToken = "";
 
         static Form form;
         static Label lblStatus;
@@ -80,13 +78,7 @@ namespace TeamToPhone
                     if (eq <= 0) continue;
                     string key = line.Substring(0, eq).Trim();
                     string value = line.Substring(eq + 1).Trim();
-                    if (key == "port")
-                    {
-                        int p;
-                        if (int.TryParse(value, out p) && p > 1024 && p < 65535) port = p;
-                    }
-                    else if (key == "token") legacyToken = value;
-                    else if (key == "relayUrl") relayUrl = value;
+                    if (key == "relayUrl") relayUrl = value;
                     else if (key == "enrollmentProtected") enrollmentToken = Unprotect(value);
                     else if (key == "hostId") hostId = value;
                     else if (key == "hostCredentialProtected") hostCredential = Unprotect(value);
@@ -124,8 +116,6 @@ namespace TeamToPhone
                 string dir = Path.GetDirectoryName(configPath);
                 if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
                 StringBuilder sb = new StringBuilder();
-                sb.Append("port=").Append(port).Append("\r\n");
-                if (!string.IsNullOrEmpty(legacyToken)) sb.Append("token=").Append(legacyToken).Append("\r\n");
                 sb.Append("relayUrl=").Append(relayUrl ?? "").Append("\r\n");
                 if (!string.IsNullOrEmpty(enrollmentToken))
                     sb.Append("enrollmentProtected=").Append(Protect(enrollmentToken)).Append("\r\n");
