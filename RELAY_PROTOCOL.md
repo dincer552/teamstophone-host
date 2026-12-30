@@ -46,14 +46,14 @@ The invite is displayed by Host and copied manually to the trusted phone. A futu
 
 Android creates a random deviceId and random nonce, then sends:
 
-    {"type":"device.connect","hostId":"...","pairId":"...","deviceId":"...","nonce":"...","proof":"..."}
+    {"type":"device.connect","connectionId":"<Relay-generated>","hostId":"...","pairId":"...","deviceId":"...","nonce":"...","proof":"..."}
 
 proof is base64url(HMAC-SHA256(key = decoded pairSecret, data = UTF8(
 TTP1|device-connect|<hostId>|<pairId>|<deviceId>|<nonce>))).
 
 Relay forwards the request to the matching Host socket without learning the pair secret. Host verifies pairId and proof. Host replies:
 
-    {"type":"host.device.auth.result","protocol":1,"hostId":"...","deviceId":"...","accepted":true,"nonce":"...","proof":"..."}
+    {"type":"host.device.auth.result","protocol":1,"hostId":"...","connectionId":"<same Relay-generated id>","deviceId":"...","accepted":true,"nonce":"...","proof":"..."}
 
 The response proof is base64url(HMAC-SHA256(key = decoded pairSecret, data = UTF8(
 TTP1|host-accept|<hostId>|<pairId>|<deviceId>|<nonce>))).
@@ -116,7 +116,7 @@ Android then requests state.get and updates the visible list. It must not infer 
 - Maximum outer WebSocket JSON message: 2 MiB.
 - No tokens, pairing secrets, message HTML, attachment URLs, message JSON or encrypted payloads in logs.
 - Log only event type, timestamp, status code/reason category and non-sensitive connection metadata.
-- Use request IDs and reject duplicates. Device reconnects must re-authenticate with the pairing proof.
+- Use random request IDs and reject duplicates. Host currently caches 1024 recent request IDs and 1024 recent authenticated envelope MACs per device, and 512 recent authenticated connection nonces per device. Device reconnects must re-authenticate with a fresh random 128-bit-or-longer nonce and pairing proof.
 - Relay should rate-limit unregistered sockets, invalid pair attempts and large messages.
 - Host reconnect uses exponential backoff (2 seconds to 60 seconds).
 - Revoking all paired access: generate a new pairing invite; the previous pairId/secret becomes invalid.
