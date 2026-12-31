@@ -14,7 +14,7 @@ namespace TeamToPhone
         static TeamsStore store;
         static RelayClient relay;
         static string teamsDir;
-        static string relayUrl = "";
+        static string relayUrl = "wss://35.208.151.239.nip.io";
         static string enrollmentToken = "";
         static string hostId = "";
         static string hostCredential = "";
