@@ -13,12 +13,21 @@ CONFIG_DIR="/etc/teamtophone-relay"
 SERVICE_NAME="teamtophone-relay"
 
 if ! command -v node >/dev/null 2>&1; then
-  echo "Node.js 22.12+ is required. Install the supported Node.js runtime first." >&2
+  echo "Node.js 22.12+ is required." >&2
   exit 1
 fi
 NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])')"
 if [[ "$NODE_MAJOR" -lt 22 ]]; then
   echo "Node.js 22.12+ is required; found $(node --version)." >&2
+  exit 1
+fi
+
+if ! command -v cloudflared >/dev/null 2>&1; then
+  echo "cloudflared is required. Install and authenticate the Cloudflare Tunnel first." >&2
+  exit 1
+fi
+if ! systemctl is-active --quiet cloudflared; then
+  echo "cloudflared.service must be active before deploying the Relay." >&2
   exit 1
 fi
 
@@ -30,9 +39,9 @@ install -d -o root -g root -m 0755 "$APP_DIR"
 install -d -o teamtophone -g teamtophone -m 0700 "$STATE_DIR"
 install -d -o root -g root -m 0700 "$CONFIG_DIR"
 
-cp -a "$SCRIPT_DIR/server.js" "$SCRIPT_DIR/package.json" "$APP_DIR/"
+cp -f "$SCRIPT_DIR/server.js" "$SCRIPT_DIR/package.json" "$APP_DIR/"
 if [[ -d "$SCRIPT_DIR/node_modules" ]]; then
-  cp -a "$SCRIPT_DIR/node_modules" "$APP_DIR/"
+  cp -a "$SCRIPT_DIR/node_modules/." "$APP_DIR/node_modules/"
 else
   (cd "$APP_DIR" && npm install --omit=dev --no-audit --no-fund)
 fi
@@ -46,40 +55,30 @@ if [[ ! -f "$CONFIG_DIR/relay.env" ]]; then
   chown root:root "$CONFIG_DIR/relay.env"
   chmod 0600 "$CONFIG_DIR/relay.env"
   echo
-  echo "ONE-TIME HOST ENROLLMENT TOKEN (copy into the Host app now):"
+  echo "ONE-TIME HOST ENROLLMENT TOKEN (copy into the Host app using a secure channel):"
   echo "$ENROLLMENT_TOKEN"
   echo "This token is displayed only once. It is not stored in GitHub."
   unset ENROLLMENT_TOKEN
 else
+  chown root:root "$CONFIG_DIR/relay.env"
   chmod 0600 "$CONFIG_DIR/relay.env"
   echo "Existing Relay environment preserved; enrollment token was not displayed."
 fi
 
 install -m 0644 "$SCRIPT_DIR/teamtophone-relay.service" "/etc/systemd/system/$SERVICE_NAME.service"
-
-if ! command -v caddy >/dev/null 2>&1; then
-  apt-get update
-  DEBIAN_FRONTEND=noninteractive apt-get install -y debian-keyring debian-archive-keyring apt-transport-https curl gnupg
-  curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' |
-    gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-  curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' |
-    tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
-  apt-get update
-  DEBIAN_FRONTEND=noninteractive apt-get install -y caddy
-fi
-
-install -m 0644 "$SCRIPT_DIR/Caddyfile" /etc/caddy/Caddyfile
 systemctl daemon-reload
 systemctl enable --now "$SERVICE_NAME"
 systemctl restart "$SERVICE_NAME"
-systemctl enable caddy
-systemctl restart caddy
 
 echo
 systemctl --no-pager --full status "$SERVICE_NAME" || true
-systemctl --no-pager --full status caddy || true
+systemctl --no-pager --full status cloudflared || true
 echo
 echo "Relay health check (local):"
 curl --fail --silent --show-error http://127.0.0.1:3000/health
 echo
-echo "TLS hostname: https://35.208.151.239.nip.io/health"
+echo "Public health check:"
+curl --fail --silent --show-error https://teamtophone-relay.dinceryuksek.com/health
+echo
+echo "Cloudflare Tunnel ingress must map teamtophone-relay.dinceryuksek.com to http://localhost:3000."
+echo "The installer does not change Cloudflare, DNS, firewall rules, Caddy, or SSH routing."

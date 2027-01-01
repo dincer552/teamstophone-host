@@ -1,89 +1,67 @@
 # TeamToPhone Host
 
-Windows masaüstü ajanı, Microsoft Teams'in yeni istemcisindeki WebView2 IndexedDB önbelleğini salt okunur olarak okur ve yetkilendirilmiş Android cihazlara Google Cloud Relay üzerinden veri sağlar.
+Windows masaüstü ajanı, Microsoft Teams'in yeni istemcisindeki WebView2 IndexedDB önbelleğini salt okunur okur ve yetkilendirilmiş Android cihazlara Google Cloud Relay üzerinden veri sağlar.
 
-## Hazır bağlantı ayarları
+## Güncel Relay adresi
 
-- Relay WebSocket adresi: `wss://35.208.151.239.nip.io`
-- WebSocket uçları: Host `/v1/host`, Android `/v1/device`
-- Sağlık kontrolü: https://35.208.151.239.nip.io/health
-- TLS: Let's Encrypt sertifikası, Caddy otomatik yenileme
-- Host varsayılan Relay adresi bu sürümde önceden doldurulur.
+- Relay taban adresi: `wss://teamtophone-relay.dinceryuksek.com`
+- Host WebSocket: `wss://teamtophone-relay.dinceryuksek.com/v1/host`
+- Android WebSocket: `wss://teamtophone-relay.dinceryuksek.com/v1/device`
+- Sağlık kontrolü: `https://teamtophone-relay.dinceryuksek.com/health`
+- Taşıma: Cloudflare Tunnel `teamtophone-google-vm`; VM'de public IPv4 veya internetten erişilebilir Host portu gerekmez.
 
-**Güvenlik:** İlk kayıt anahtarı (enrollment token) gizlidir ve GitHub deposuna, kaynak koda, README'ye veya build artifact'ına konulmaz. Anahtar yalnızca Google VM'deki `/etc/teamtophone-relay/relay.env` dosyasında root erişimiyle korunur. Host ilk kez kaydedilirken bu anahtar güvenli bir kanaldan alınarak uygulamadaki parola alanına girilmelidir. Host kaydı tamamlanınca anahtar Relay tarafında tek kullanımlık olarak geçersizleşir; Host kalıcı kimlik bilgisini Windows DPAPI ile korur.
+SSH için aynı tüneldeki `gcp-ssh.dinceryuksek.com` kuralı ayrı tutulur. Relay hostname'i Cloudflare Tunnel üzerinden doğrudan `http://localhost:3000` hedefine gider; Node servisi yalnızca `127.0.0.1:3000` üzerinde dinler.
+
+**Güvenlik:** İlk kayıt anahtarı GitHub'a, kaynak koda, README'ye veya build artifact'ına konulmaz. Anahtar yalnızca VM'deki `/etc/teamtophone-relay/relay.env` dosyasında root erişimiyle korunur. Host ilk kez kaydedilirken güvenli kanaldan alınarak uygulamadaki parola alanına girilir. Host kaydı tamamlanınca anahtar tek kullanımlık olarak geçersizleşir; kalıcı Host kimlik bilgisi Windows DPAPI ile korunur.
 
 ## Mimari
 
-- Windows Host: Teams önbelleğini salt okunur okur; dışarıya doğru TLS WebSocket bağlantısı açar.
-- Google Cloud Relay: Host ve telefon arasındaki bağlantıyı yönlendirir; mesaj içeriğini veya şifreli zarfları kalıcı olarak depolamaz.
-- Android APK: Relay üzerinden Host'a istek gönderir ve sohbetleri görüntüler.
+- Windows Host: Teams önbelleğini salt okunur okur ve dışarıya doğru WSS bağlantısı kurar.
+- Cloudflare Tunnel: Gelen bağlantıyı public VM IP'si olmadan Relay'in loopback portuna taşır.
+- Google Cloud Relay: Host ve telefon arasındaki canlı bağlantıyı yönlendirir; mesaj içeriğini veya şifreli zarfları kalıcı depolamaz.
+- Android APK: Aynı WSS Relay'e bağlanır ve TTP1 cihaz eşleştirmesi yapar.
 
 Ortak iletişim sözleşmesi: [RELAY_PROTOCOL.md](RELAY_PROTOCOL.md)
 
 ## Güvenlik ve veri kullanımı
 
-- Host üzerinde internetten erişilebilen gelen port açılmaz.
-- Host yalnızca `wss://` bağlantısı kurar. Sertifika/hostname doğrulaması varsayılan .NET doğrulamasıyla yapılır.
-- Enrollment ve Host kimlik bilgileri Windows DPAPI CurrentUser kapsamında şifrelenir.
-- Telefon eşleştirme sırrı Host tarafından üretilir, DPAPI ile korunur ve Relay'ye gönderilmez.
-- Mesaj JSON'u AES-256-CBC + HMAC-SHA256 ile uygulama katmanında şifrelenir. Relay yalnızca şifreli zarfı ve yönlendirme metaverisini görür.
-- Teams önbelleği salt okunurdur; Host mesaj göndermez veya Teams verisine yazmaz.
+- Şirket bilgisayarında internetten erişilebilen gelen port açılmaz.
+- Host yalnızca `wss://` kullanır; varsayılan .NET TLS sertifika/hostname doğrulaması korunur.
+- Enrollment ve Host kimlik bilgileri Windows DPAPI CurrentUser kapsamında korunur.
+- Telefon eşleştirme sırrı Host tarafından üretilir ve Relay'ye gönderilmez.
+- Uygulama verisi AES-256-CBC + HMAC-SHA256 ile uçtan uca şifrelenir. Relay yalnızca yönlendirme metaverisini ve şifreli zarfı görür.
+- Teams önbelleği salt okunurdur; Host Teams'e mesaj göndermez ve önbelleğe yazmaz.
 - Loglara token, eşleştirme sırrı veya mesaj içeriği yazılmaz.
 
-**Kurum politikası:** Şirket Teams verisini kişisel Google Cloud projesine yönlendirmek için şirket BT/veri güvenliği onayı alınmalıdır. Kurum onayı ve uçtan uca testler tamamlanmadan gerçek şirket mesajlarını Relay üzerinden aktarmayın.
+**Kurum politikası:** Şirket Teams verisini kişisel Google Cloud projesine göndermeden önce şirket BT/veri güvenliği onayı alınmalıdır. Onay yoksa yalnızca sentetik test verisi kullanın; gerçek şirket mesajlarını Relay üzerinden aktarmayın.
 
-## Qoder / Windows kurulum adımları
+## Host kurulumu (Qoder / şirket Windows bilgisayarı)
 
-1. Bu depoyu `main` branch'inden klonlayın.
-2. `build-desktop.bat` dosyasını Windows üzerinde çalıştırın.
-3. Başarılı derlemede `dist\\TeamToPhone.exe` oluşur.
-4. EXE'yi çalıştırın. Relay adresi otomatik olarak `wss://35.208.151.239.nip.io` gelir.
-5. İlk kayıt anahtarını güvenli kanaldan alın ve **İlk kayıt anahtarı** alanına girin.
-6. **Ayarları kaydet ve bağlan** düğmesine basın. Host kimliği alındığında bağlantı durumunu doğrulayın.
-7. Host kaydı tamamlandıktan sonra enrollment token artık gerekmez; Host kimlik bilgisi DPAPI ile yerel Windows kullanıcısına bağlı saklanır.
-8. Android APK aynı Relay protokolüne geçirilip uçtan uca test edilmeden eski APK ile yeni Host'u birlikte kullanmayın.
+1. Bu deponun güncel `main` sürümünü alın ve `build-desktop.bat` ile Windows Host'u derleyin (veya GitHub Actions'tan `TeamToPhone-Host` artifact'ını indirin).
+2. Mevcut TeamToPhone kurulumunu kaldırmayın ve `%LOCALAPPDATA%\\TeamToPhone\\config.ini` dosyasını silmeyin.
+3. Güncel EXE'yi aynı Windows kullanıcısı altında çalıştırın.
+4. Eski tam Relay URL'si `wss://35.208.151.239.nip.io` olarak kayıtlıysa Host bunu otomatik olarak yeni hostname'e geçirir. Host ID, DPAPI credential ve pairing secret korunur.
+5. Durum alanında Relay bağlantısının ve Host doğrulamasının tamamlandığını kontrol edin.
+6. Android tarafına yeni Host'un ürettiği TTP1 davetini aktarın. Eski daveti kullanan yeni APK da eski hostname'i otomatik dönüştürür.
 
-Kurulum sırasında eski TeamToPhone kurulumunu veya Teams verilerini kaldırmayın. Qoder otomatik başlangıç kaydı yapacaksa kullanıcı onayı ve kurumsal cihaz politikası kontrol edilmelidir.
+Qoder yalnızca şirket bilgisayarındaki Windows Host dosyalarını derleme/çalıştırma ve yerel teşhis için kullanır. Google VM, Cloudflare, DNS, firewall veya Relay servisine Qoder üzerinden müdahale etmeyin.
 
-## Yapılandırma
+## Yapılandırma ve veri kaynağı
 
-Yapılandırma dosyası:
+Yapılandırma: `%LOCALAPPDATA%\\TeamToPhone\\config.ini`
 
-    %LOCALAPPDATA%\\TeamToPhone\\config.ini
+Relay URL ve Host/pair kimlikleri saklanır. Enrollment token, Host credential ve pair secret DPAPI ile şifreli tutulur. Bu bilgiler aynı Windows kullanıcı hesabına bağlıdır; başka hesaba taşınırsa yeniden kayıt/eşleştirme gerekir.
 
-Relay URL ve Host/pair kimlikleri dosyada bulunabilir. Enrollment token, Host credential ve pair secret DPAPI ile şifrelenmiş değerler olarak saklanır. Şifrelenmiş kimlik bilgileri aynı Windows kullanıcı hesabına bağlıdır; başka Windows hesabına taşınırsa yeniden eşleştirme gerekir.
+Teams cache source:
+`%LOCALAPPDATA%\\Packages\\MSTeams_8wekyb3d8bbwe\\LocalCache\\Microsoft\\MSTeams\\EBWebView\\WV2Profile_*\\IndexedDB\\https_teams.microsoft.com_0.indexeddb.leveldb`
 
-## Teams önbelleği
-
-Kaynak:
-
-    %LOCALAPPDATA%\\Packages\\MSTeams_8wekyb3d8bbwe\\LocalCache\\Microsoft\\MSTeams\\EBWebView\\WV2Profile_*\\IndexedDB\\https_teams.microsoft.com_0.indexeddb.leveldb
-
-- LevelDb.cs: LevelDB tablo/log okuyucu ve Snappy açıcı.
-- V8Deser.cs: Blink/V8 serialized value çözücü.
-- TeamsStore.cs: kayıtları sohbet/mesaj modeline dönüştürür; değişen dosyaları artımlı okur.
-- RelayClient.cs: dışarı yönlü TLS WebSocket, reconnect, cihaz eşleştirme doğrulaması, şifreli veri aktarımı.
-- RelayCrypto.cs: TTP1 cihaz kanıtı ve AES-256-CBC + HMAC-SHA256 zarfı.
-- HttpServer.cs: eski LAN API ve JSON serileştirme işlevleri. Yeni Relay modunda yerel HTTP dinleyicisi başlatılmaz.
+- `TeamsStore.cs`: önbelleği salt okunur işler.
+- `RelayClient.cs`: outbound WSS, yeniden bağlanma, Host kaydı ve E2E aktarım.
+- `RelayCrypto.cs`: TTP1 proof ve AES-256-CBC + HMAC-SHA256.
+- `HttpServer.cs`: eski LAN API yardımcıları; yeni Relay modunda yerel HTTP listener başlatılmaz.
 
 ## Derleme ve doğrulama
 
-Windows üzerinde:
+Windows üzerinde: `build-desktop.bat`
 
-    build-desktop.bat
-
-GitHub Actions, Windows runner üzerinde Host'u derler ve sentetik şifreleme testlerini çalıştırır. Başarılı derleme `TeamToPhone-Host` artifact'ı olarak yüklenir.
-
-## Durum
-
-- [x] Host tarafında dışarı yönlü WSS istemcisi
-- [x] Host enrollment / resume protokolü
-- [x] Windows DPAPI ile kimlik bilgisi ve eşleştirme sırrı koruması
-- [x] Telefon eşleştirme daveti
-- [x] Cihaz HMAC kanıtı doğrulaması
-- [x] E2E şifreli veri zarfı ve replay filtresi
-- [x] Sentetik kripto testleri (Windows CI)
-- [x] Google Cloud Relay servisi ve HTTPS/TLS
-- [ ] Windows bilgisayarda canlı Host enrollment testi
-- [ ] Android APK entegrasyonu
-- [ ] Üç bileşen arasında canlı entegrasyon testi
+GitHub Actions Windows runner'da Host'u derler, sentetik şifreleme testlerini çalıştırır ve `TeamToPhone-Host` artifact'ı üretir.

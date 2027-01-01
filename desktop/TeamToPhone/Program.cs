@@ -14,7 +14,9 @@ namespace TeamToPhone
         static TeamsStore store;
         static RelayClient relay;
         static string teamsDir;
-        static string relayUrl = "wss://35.208.151.239.nip.io";
+        const string DefaultRelayUrl = "wss://teamtophone-relay.dinceryuksek.com";
+        const string LegacyRelayUrl = "wss://35.208.151.239.nip.io";
+        static string relayUrl = DefaultRelayUrl;
         static string enrollmentToken = "";
         static string hostId = "";
         static string hostCredential = "";
@@ -87,6 +89,15 @@ namespace TeamToPhone
                 }
             }
             catch { }
+
+            // Migrate only the exact retired public-IP hostname. Preserve Host ID,
+            // DPAPI credentials and pairing secrets so the existing Host registration survives.
+            if (string.Equals((relayUrl ?? "").TrimEnd('/'), LegacyRelayUrl,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                relayUrl = DefaultRelayUrl;
+                SaveConfig();
+            }
         }
 
         static string Protect(string value)
