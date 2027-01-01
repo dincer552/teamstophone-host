@@ -1,75 +1,41 @@
-# Qoder görevi: TeamToPhone güvenli bağlantı denetimi ve geliştirme planı
+# Qoder görev talimatı — TeamToPhone Windows Host geçişi
 
-İlgili depolar:
-- Host (Windows): https://github.com/dincer552/teamstophone-host
-- Android: https://github.com/dincer552/teamtophone-apk
+Bu görev yalnızca şirket bilgisayarındaki Windows Host uygulaması içindir. Google Cloud VM, Cloudflare hesabı, DNS, firewall, SSH, Cloud NAT veya Relay sunucusunda işlem yapma. VM/Cloudflare yönetimi ayrı olarak ChatGPT tarafındadır.
 
-## Amaç
-Şirket bilgisayarında oturum açılmış Microsoft Teams'in yerel önbelleğini salt okunur okuyup kullanıcının Android telefonunda görüntülemek. İlk tercih doğrudan bağlantıdır. Farklı ağlardan erişim ancak kurumun BT/veri güvenliği onayı varsa ayrıca tasarlanacaktır.
+## Hedef mimari
 
-## İlk iş: yalnızca denetim
-Bu dosyayı okuduktan sonra önce iki depoyu da incele. Henüz kodu, sürümleri, firewall kurallarını veya çalışma biçimini değiştirme. Gerçek Teams mesajlarını, token'ları, çerezleri, kullanıcı kimliklerini veya şirket verisini rapora kopyalama.
+- Windows Host: Microsoft Teams'in yerel WebView2 IndexedDB önbelleğini salt okunur okur.
+- Host dışarıya doğru TLS doğrulamalı WebSocket açar:
+  `wss://teamtophone-relay.dinceryuksek.com/v1/host`
+- Cloudflare Tunnel, public IPv4 olmadan bu trafiği Google VM'deki `127.0.0.1:3000` Relay servisine taşır.
+- Android uygulaması aynı Relay'e `/v1/device` yoluyla bağlanır.
+- Host/Android uygulama verisini TTP1 AES-256-CBC + HMAC-SHA256 ile uçtan uca şifreler. Relay içerik depolamaz.
 
-Raporla:
-1. Host'un Teams IndexedDB/LevelDB yolunu bulma, dosyaları okuma ve yenileme davranışı.
-2. /api/ping, /api/state, /api/messages uçları, token kontrolü ve hata/log davranışı.
-3. Android'in URL/token saklama, HTTP bağlantısı, WebView ve hata yönetimi davranışı.
-4. Bilgisayar ve telefon aynı ağdayken ping/state/messages uçları için test planı ve sonuçları. Test verisi mümkünse sentetik olsun.
-5. Host'un tüm ağ arayüzlerinde dinlemesi, HTTP'nin şifresiz olması, token'ın URL query içinde taşınması ve access.log riskleri.
-6. Kurumsal ağ kısıtları: VLAN, istemci izolasyonu, inbound firewall ve VPN ihtimallerini birbirinden ayır. Kurum politikalarını aşmaya çalışma.
+## Qoder'ın görevi
 
-## Tasarım hedefleri
+1. `https://github.com/dincer552/teamstophone-host` deposunun en güncel `main` dalını al.
+2. `build-desktop.bat` ile Host'u derle. Derleme hatası varsa çözüm için önce hatayı raporla; kaynak kodu değiştirmek gerekiyorsa değişikliği ayrı commit/PR ile yap.
+3. Alternatif olarak GitHub Actions'ın `TeamToPhone-Host` artifact'ını kullan.
+4. Güncel `TeamToPhone.exe` dosyasını aynı Windows kullanıcısı altında çalıştır.
+5. Mevcut `%LOCALAPPDATA%\TeamToPhone\config.ini` dosyasını, DPAPI ile şifreli credential/pair secret'ları veya Teams önbelleğini silme, taşıma ya da sıfırlama.
+6. Eski tam Relay adresi `wss://35.208.151.239.nip.io` kayıtlıysa yeni Host sürümü bunu otomatik olarak `wss://teamtophone-relay.dinceryuksek.com` adresine geçirir. Host ID, host credential ve pair ID/secret aynı kalmalıdır.
+7. Host arayüzünde Relay'in bağlandığını ve Host kimlik doğrulamasının tamamlandığını doğrula. Secret, token veya gerçek Teams mesajlarını terminale/loga yazdırma.
+8. Host'ta üretilen yeni TTP1 telefon eşleştirme davetini yalnızca sahibinin telefonuna güvenli kanaldan aktar. Davet parola gibi gizlidir; ekran görüntüsü, issue veya loga ekleme.
+9. Android APK, kaydedilmiş eski `35.208.151.239.nip.io` hostname'li daveti otomatik yeni domaine dönüştürebilir. APK güncellendikten sonra uygulamayı açıp bağlantı durumunu kontrol et. Gerekmedikçe yeni pairing secret üretme.
 
-### Aşama 1 — Yerel ağda doğrudan bağlantı
-- Host yalnızca kullanıcının açıkça seçtiği ağ arayüzünde dinleyebilmeli; varsayılan olarak loopback veya güvenilir özel ağ ile sınırlı olmalı.
-- HTTP yerine TLS kullanılmalı. Sertifika doğrulaması Android'de güvenli biçimde yapılmalı; tüm sertifikaları kabul eden TrustManager veya hostname verifier kesinlikle eklenmemeli.
-- Token güçlendirilmeli ve URL query yerine mümkünse Authorization header ile taşınmalı. Loglarda token, mesaj gövdesi veya hassas query yazılmamalı.
-- Host salt okunur kalmalı. Teams önbelleğine hiçbir yazma/silme yapılmamalı.
-- Değişiklikler geriye dönük uyumluluk ve migration planıyla sunulmalı.
+## Yasak / sınırlar
 
-### Aşama 2 — Ayrı ağlar için relay (henüz uygulama)
-Yalnızca kurumun açık onayı alındıktan sonra tasarla. Host dışarıya doğru TLS bağlantısı kurmalı; şirket bilgisayarında internete açık inbound port açılmamalı. Relay mesajları kalıcı depolamamalı. Mümkünse içerik host ile telefon arasında uçtan uca şifrelenmeli; relay yalnızca şifreli paketleri taşımalı. Kimlik doğrulama, cihaz eşleştirme, iptal, rate limit ve denetim kaydı tasarlanmalı. Kurumsal veriyi kişisel Azure/başka bir sunucuya göndermeden önce açık onay şart.
+- Şirket bilgisayarında inbound port açma, Windows Firewall kuralı ekleme veya VPN/kurum kısıtlarını aşma.
+- Teams önbelleğine yazma/silme yapma; Teams'e mesaj gönderme.
+- Token, cookie, credential, pairing secret veya gerçek şirket mesajlarını toplama/raporlama.
+- Şirket verisini kişisel Google Cloud projesine göndermeden önce BT/veri güvenliği onayı gerektiğini unutma. Onay yoksa yalnızca sentetik test yap; gerçek şirket içeriği aktarma.
+- Google VM'ye, Cloudflare'e veya DNS'e bağlanmaya çalışma.
 
 ## Kabul kriterleri
-- Aynı ağda Android'den host'a bağlanma ve sohbet listesini/mesajları görüntüleme doğrulanır.
-- Yanlış token reddedilir; token loglarda görünmez.
-- TLS sertifika doğrulaması gerçek ve sıkı biçimde yapılır.
-- Host kapandığında Android anlaşılır hata gösterir.
-- Teams önbelleği salt okunur kalır.
-- Otomatik testler ve manuel test adımları raporlanır.
-- Her dosya değişikliği, gerekçesi ve geri alma adımı açıklanır.
 
-## Çalışma kuralı
-Önce denetim raporunu ve mimari öneriyi hazırla. Kullanıcı onayı olmadan kod değişikliği, commit, push, release, sunucu kurulumu veya veri aktarımı yapma. Gerçek şirket mesajlarını test çıktısına koyma.
-
-
-## Ek görev: Qoder benzeri masaüstü–telefon–sunucu mimarisi ve Azure VM değerlendirmesi
-
-Kullanıcının gözlemi: Qoder masaüstü uygulaması ve telefon uygulaması aynı hesaba bağlı şekilde çalışabiliyor; masaüstünde üretilen çıktılar telefonda da görülebiliyor. Biz de TeamToPhone için benzer bir eşitleme/relay mimarisi kurmak istiyoruz. Bunun Qoder'ın gerçek iç mimarisi olduğu varsayılmamalı; yalnızca gözlemlenebilir davranıştan hareketle olası mimariler karşılaştırılmalı.
-
-### İncelenecek sorular
-1. Qoder'ın kamuya açık dokümantasyonunda veya kullanıcıya açık ayarlarında masaüstü ve mobil arasında senkronizasyonun nasıl açıklandığını araştır. Kaynak göster; doğrulanamayan iç mimariyi gerçekmiş gibi sunma.
-2. Kullanıcının kendi Windows bilgisayarında Qoder masaüstü uygulaması çalışırken hangi yerel TCP portlarının dinlendiğini, hangi süreçlerin bu portlara sahip olduğunu salt okunur şekilde envanterle. Yalnızca port numarası, bind adresi, süreç adı/PID ve bağlantı yönü gibi teknik metaveriyi raporla.
-3. Qoder'ın yerel portu varsa bunun belgelenmiş/resmî bir API olup olmadığını ayırt et. Yalnızca resmî veya kullanıcı tarafından yetkilendirilmiş arayüzleri değerlendir. Kimlik doğrulamayı atlatma, TLS trafiğini çözme, token/çerez/session ele geçirme, özel protokolü tersine mühendislikle kopyalama veya Qoder servisinden içerik çekme yapma.
-4. Bizim TeamToPhone host uygulamamızın 5088 (veya dinamik seçilen) portundaki mevcut API'sinin hangi güvenli ve sınırlı bilgileri sunduğunu belirle: ping, host durumu, sohbet listesi ve mesaj uçları. Gerçek mesajları rapora dahil etme. Bu portu Qoder portuyla karıştırma.
-5. Azure VM'miz (kullanıcının mevcut VM'i) relay için kullanılabilir mi? Kaynak tüketimi, ağ erişimi, güvenlik, bakım, TLS, kimlik doğrulama ve olası maliyetleri değerlendir. VM'nin mevcut servisleriyle port çakışması ve kaynak sınırlarını salt okunur kontrol et; servis durdurma/yeniden başlatma veya kurulum yapma.
-6. Üç mimariyi karşılaştır:
-   - A: Aynı LAN'da doğrudan host → telefon.
-   - B: Host → Azure VM'ye dışarı yönlü TLS/WebSocket bağlantısı; telefon → VM'ye TLS bağlantısı; VM yalnızca eşleştirilmiş oturumlar arasında relay.
-   - C: VM'de mesajları depolayan merkezi sunucu.
-   Tercih olarak B'yi değerlendir; ancak şirket Teams verisinin kişisel Azure VM'ye aktarılması için kurum BT/veri güvenliği onayı gerektiğini açıkça belirt. Onay yoksa A ile sınırlı kal.
-7. Relay için önerilen protokolü tarif et: cihaz eşleştirme ve iptal, kısa ömürlü erişim belirteci, host tarafından başlatılan outbound bağlantı, TLS doğrulaması, mümkünse host-telefon uçtan uca şifreleme, replay koruması, rate limit, minimum metadata ve içerik loglamama. Mesajları VM diskine/veritabanına yazma.
-8. Host'un yerel portundan veya Azure VM'deki bir porttan bilgi alınabilecekse hangi endpoint, kimlik doğrulama ve veri kapsamıyla alınacağını açıkla. Yetkisiz port taraması veya üçüncü taraf uygulama verisi toplama yapma.
-
-### Rapor formatı
-- Doğrulanan bulgular / kaynaklar
-- Henüz doğrulanamayan varsayımlar
-- Yerel port envanteri (hassas içerik olmadan)
-- Azure VM uygunluk tablosu
-- A/B/C mimari karşılaştırması
-- Önerilen veri akışı ve güvenlik sınırları
-- Uygulama adımları ve test planı
-- Kurum onayı gerektiren noktalar
-
-### Ek çalışma kısıtı
-Bu ek görev de yalnızca denetim ve tasarım içindir. Kullanıcı açıkça onaylamadan kod, firewall, Azure VM, DNS, TLS sertifikası, servis, port veya GitHub release değişikliği yapma. Gerçek Teams mesajlarını, kullanıcı bilgilerini, tokenları veya Qoder oturum verilerini hiçbir rapora yazma.
+- Host yalnızca outbound WSS bağlantısı kurar; şirkette internetten erişilebilen listener yoktur.
+- Relay hostname'i `teamtophone-relay.dinceryuksek.com` olur.
+- Host credential, Host ID ve pairing secret korunur; enrollment yeniden yapılmaz.
+- TLS sertifika/hostname doğrulaması açık kalır; trust-all callback eklenmez.
+- Relay bağlantı, reconnect ve Host resume başarılı olur.
+- Gerçek Teams mesajı veya gizli kimlik bilgileri test raporunda bulunmaz.
