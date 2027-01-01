@@ -1,69 +1,64 @@
-# TeamToPhone Google Cloud Relay
+# TeamToPhone Cloudflare Tunnel Relay
 
-This directory contains the Relay service deployed on the Google Cloud VM.
+Google Cloud VM'de çalışan Relay servisi. Public IPv4 gerektirmez.
 
-## Purpose
+## Public uçlar
 
-- Accept an outbound TLS WebSocket connection from the Windows Host at /v1/host.
-- Accept an outbound TLS WebSocket connection from the Android app at /v1/device.
-- Authenticate the Host with a one-time enrollment token, then a long-lived credential whose salted scrypt hash is stored on disk.
-- Route only authenticated Host/phone traffic.
-- Forward encrypted application envelopes without decrypting or persisting them.
-- Keep live Host/device sockets and pending connection mappings in memory only.
+- Health: `https://teamtophone-relay.dinceryuksek.com/health`
+- Host: `wss://teamtophone-relay.dinceryuksek.com/v1/host`
+- Android: `wss://teamtophone-relay.dinceryuksek.com/v1/device`
 
-The Relay must never store Teams messages, attachment URLs, message HTML, encrypted envelopes, pairing secrets or access tokens.
+Cloudflare Tunnel `teamtophone-google-vm` remote configuration kuralları:
+- `gcp-ssh.dinceryuksek.com` → `ssh://localhost:22` (DYSSH, korunmalı)
+- `teamtophone-relay.dinceryuksek.com` → `http://localhost:3000`
+- Son kural `http_status:404`
 
-## Endpoints
+Relay Node listener `127.0.0.1:3000` üzerinde kalır. Cloudflare edge'de HTTPS/WSS sonlanır, cloudflared tüneli üzerinden loopback'e taşınır. TCP 3000 public firewall'a açılmaz. VM'ye external IPv4 atamak gerekmez.
 
-- Public HTTPS health: https://35.208.151.239.nip.io/health
-- Host WebSocket: wss://35.208.151.239.nip.io/v1/host
-- Android WebSocket: wss://35.208.151.239.nip.io/v1/device
-- Local Node listener: 127.0.0.1:3000 only. Public TLS terminates at Caddy.
+## Servisler
 
-## VM install
+- `teamtophone-relay.service`: Node.js Relay; restricted `teamtophone` hesabıyla çalışır.
+- `cloudflared.service`: Cloudflare Tunnel connector; Cloudflare'de remote-managed ingress ayarları tutulur.
+- Caddy, TeamToPhone Relay trafik yolunda kullanılmaz. Relay istekleri doğrudan cloudflared → localhost:3000 yolunu izler.
 
-The Google VM already has Node.js 24 and systemd. The installer:
+## İlk kurulum / güncelleme
 
-1. Creates a restricted teamtophone Linux service account.
-2. Copies only this Relay application to /opt/teamtophone-relay.
-3. Installs the pinned ws runtime dependency.
-4. Creates a one-time 256-bit Host enrollment token in /etc/teamtophone-relay/relay.env (root-only).
-5. Installs teamtophone-relay.service with a 160 MiB memory ceiling.
-6. Installs/configures Caddy for automatic HTTPS certificate issuance and renewal.
-7. Runs the Relay behind Caddy and binds Node only to 127.0.0.1.
+Gerekli önkoşullar:
+- Node.js 22.12+
+- çalışan `cloudflared` systemd servisi ve Cloudflare'de yukarıdaki remote ingress yapılandırması
+- Relay'in `127.0.0.1:3000` üzerinde çalışmasına uygun VM
 
-The Google Cloud firewall must allow TCP 80 and 443 to the VM's teamtophone-relay network tag before Caddy can obtain its public certificate. Do not expose TCP 3000. Keep SSH 22 limited to trusted administration paths.
+Güncelleme:
+```bash
+cd relay
+sudo bash install-vm.sh
+```
 
-Run from a checkout of the repository:
+Script mevcut `/etc/teamtophone-relay/relay.env` ve `/var/lib/teamtophone-relay/state.json` dosyalarını korur; yeni token üretmez ve mevcut Host kayıtlarını sıfırlamaz. Cloudflare Tunnel konfigürasyonunu, DNS'i veya firewall'ı değiştirmez. Caddy kurmaz ya da yeniden başlatmaz.
 
-    cd relay
-    sudo bash install-vm.sh
+## Runtime verileri
 
-The installer prints the one-time enrollment token once. Copy it into the Windows Host setup screen. Do not paste it into tickets, GitHub, chat logs or source files. If it is lost before Host enrollment, rotate it securely by editing the root-only environment file and restarting the service.
+- `/etc/teamtophone-relay/relay.env`: tek kullanımlık Host enrollment token; root-only.
+- `/var/lib/teamtophone-relay/state.json`: Host ID ve salted credential hash'leri; servis hesabına özel.
+- `/opt/teamtophone-relay`: Node uygulaması.
+- `/etc/systemd/system/teamtophone-relay.service`: systemd servis dosyası.
 
-## Runtime data
+Mesaj içerikleri, E2E zarflar, pairing secret veya erişim tokenları diske/loglara yazılmaz. Relay yalnızca Host ve telefonun canlı socket'lerini RAM'de tutar.
 
-- /etc/teamtophone-relay/relay.env: one-time Host enrollment token; root-only.
-- /var/lib/teamtophone-relay/state.json: Host IDs and salted credential hashes only; service-account-only.
-- /opt/teamtophone-relay: Node application and ws dependency.
-- /etc/caddy/Caddyfile: TLS reverse proxy.
-- /etc/systemd/system/teamtophone-relay.service: service definition.
+## İşletim
 
-The JSON state file must not include credentials in plaintext. Runtime logs contain event types and short opaque ID prefixes only; no message content.
+```bash
+sudo systemctl status teamtophone-relay
+sudo journalctl -u teamtophone-relay -n 100 --no-pager
+sudo systemctl status cloudflared
+curl -fsS http://127.0.0.1:3000/health
+curl -fsS https://teamtophone-relay.dinceryuksek.com/health
+```
 
-## Operations
+Gerçek şirket mesajlarını kullanarak test yapmayın. Sentetik veriyle health, WSS, kayıt, eşleştirme ve şifreli round-trip testleri yapılmalıdır.
 
-    sudo systemctl status teamtophone-relay
-    sudo journalctl -u teamtophone-relay -n 100 --no-pager
-    sudo systemctl status caddy
-    sudo journalctl -u caddy -n 100 --no-pager
-    curl -fsS http://127.0.0.1:3000/health
-    curl -fsS https://35.208.151.239.nip.io/health
+## Güvenlik sınırı
 
-Do not run test messages containing real corporate data.
+TLS, Cloudflare edge ile tünel arasındaki taşıma yolunu korur. Host ve Android ayrıca RELAY_PROTOCOL.md'deki TTP1 uçtan uca şifreli zarfı kullanır. Relay mesajları çözemez ve saklamaz.
 
-## Security boundary
-
-TLS protects both transport hops. The Host and Android also use the TTP1 end-to-end encrypted envelope described in the root RELAY_PROTOCOL.md. The Relay checks routing metadata only and forwards the envelope without decrypting it.
-
-The company must approve routing corporate Teams data through this personal Google Cloud project before any real messages are allowed. Use synthetic data until approval is recorded.
+Şirket Teams verisinin kişisel Google Cloud projesinden geçmesi için şirket BT/veri güvenliği onayı gerekir. Onay alınana kadar gerçek şirket mesajlarını Relay üzerinden aktarmayın.
